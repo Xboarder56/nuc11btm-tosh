@@ -7,7 +7,10 @@ DefinitionBlock ("", "SSDT", 2, "NUC11", "BTM", 1)
     If (_OSI ("Darwin"))
     {
         // BIOS 0075 uses STAS to select either AWAC or the legacy RTC.
-        Method (\_INI, 0, NotSerialized)
+        // \_SB._INI runs before device _STA evaluation; a root \_INI is
+        // an ACPICA extension that macOS is not guaranteed to execute.
+        // The firmware tables define no \_SB._INI of their own.
+        Method (\_SB._INI, 0, NotSerialized)
         {
             If (CondRefOf (\STAS))
             {

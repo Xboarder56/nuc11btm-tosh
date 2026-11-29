@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-28 — Tahoe boot fixes
+
+- Moved the RTC selector from a root `\_INI` to `\_SB._INI`. The ACPI specification guarantees that `\_SB._INI` runs. A root `\_INI` is an ACPICA extension that macOS may skip, which would leave AWAC active and the legacy RTC hidden. An i7 simulation with BIOS 0075 tables sets `STAS` to 1, enables the RTC and disables AWAC.
+- Removed WhateverGreen because its AMD connector patching panics on macOS 26. The RX 6800 uses the native Tahoe driver. An AppleGraphicsDevicePolicy `board-id` → `board-ix` kernel patch replaces `agdpmod=pikera`. Without WhateverGreen, `-wegnoigpu` has no effect and was dropped, and the unsupported Tiger Lake iGPU has no driver. [Dortania’s Tahoe notes](https://dortania.github.io/OpenCore-Install-Guide/extras/tahoe.html#whatevergreen)
+- Changed `revpatch=sbvmm` to `revpatch=sbvmm,pci,cpuname`. Specifying `revpatch` replaces RestrictEvents’ default `auto` set. With `sbvmm` alone, the MacPro7,1 PCI warning fix and the real CPU name in About This Mac were disabled. [RestrictEvents boot arguments](https://github.com/acidanthera/RestrictEvents#boot-arguments)
+- Added `e1000=0 dk.e1000=0`. Apple’s DriverKit E1000 driver natively matches the I225-LM (`15F2`) and can claim it before AppleIGC. Without VT-d it cannot function. [Dortania’s Ethernet notes](https://dortania.github.io/OpenCore-Install-Guide/ktext.html#ethernet)
+- Added `--bluetooth` to the AX210 helper. It adds IntelBluetoothFirmware/IntelBTPatcher 2.4.0, BlueToolFixup 2.7.2, the BlueToolFixup NVRAM variables and `-ibtcompatbeta`. All downloads are SHA-256 pinned.
+- Documented the decision to leave the iGPU without a driver, AppleIGC’s open Tahoe panic, the limits of Intel wireless and a sleep test procedure.
+
 ## 2026-11-28 — Tahoe installer for NUC 11 Extreme
 
 - Migrated the Monterey EFI from OpenCore 0.8.5 to 1.0.8 RELEASE, including the bootloader, UEFI tools, drivers, picker resources and config schema. Removed the duplicate HFS driver. [OpenCore release](https://github.com/acidanthera/OpenCorePkg/releases/tag/1.0.8) · [Picker resources](https://github.com/acidanthera/OcBinaryData/tree/640e7e9240938f2529e725351e1e1150dc3569db)

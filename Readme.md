@@ -16,11 +16,11 @@ The ACPI and USB configuration was checked against an i7-11700B running BIOS `DB
 
 | Component | Configuration and first check |
 | --- | --- |
-| Radeon RX 6800 | The i7 reports `1002:73BF`. WhateverGreen applies `agdpmod=pikera`. Check Metal in System Information → Graphics/Displays. For an AMD connector panic, see [Dortania’s Tahoe notes](https://dortania.github.io/OpenCore-Install-Guide/extras/tahoe.html). |
-| Intel UHD | Disabled for installation. WhateverXe lists the i7’s `8086:9A60` and requires a post-install graphics package. Tiger Lake-H45 remains unverified upstream. [WhateverXe compatibility](https://github.com/b00t0x/WhateverXe#compatibility) |
-| Intel I225-LM Ethernet | AppleIGC matches `8086:15F2` revision 03. Windows negotiated 2.5 Gbps. Test auto-negotiation and DHCP on the same cable and switch port. [AppleIGC](https://github.com/SongXiaoXi/AppleIGC) |
+| Radeon RX 6800 | The i7 reports `1002:73BF`, which Tahoe drives natively. WhateverGreen is omitted because its AMD connector patching panics on macOS 26. A `Kernel → Patch` entry replaces `agdpmod=pikera`. Check Metal in System Information → Graphics/Displays. [Dortania’s Tahoe notes](https://dortania.github.io/OpenCore-Install-Guide/extras/tahoe.html#whatevergreen) |
+| Intel UHD | Left without a driver on purpose. WhateverXe could enable `8086:9A60` on Tahoe 26.7+, but it requires partially disabling SIP (`03080000`), AMFIAnchor and a graphics package installed after macOS. Its Tiger Lake-H45 support is untested, and sleep/wake and DisplayPort reconnection are listed as unreliable. The RX 6800 already provides Metal and hardware HEVC/H.264, so the iGPU would add little. [WhateverXe compatibility](https://github.com/b00t0x/WhateverXe#compatibility) |
+| Intel I225-LM Ethernet | AppleIGC v1.9 matches `8086:15F2` revision 03. Apple’s DriverKit E1000 driver also matches `15F2` but requires VT-d. `e1000=0 dk.e1000=0` stops it from claiming the NIC. AppleIGC fails on Tahoe while AppleVTD is active, so keep `DisableIoMapper` enabled. Upstream has an open Tahoe `M_PKTHDR` kernel panic. If it occurs, try the test build attached to [AppleIGC #42](https://github.com/SongXiaoXi/AppleIGC/pull/42). AppleIGC supports auto-negotiation only. [Tahoe panic report](https://github.com/SongXiaoXi/AppleIGC/issues/35) |
 | Audio | Windows detected USB audio on internal port 11. Check USB and Radeon display audio in Sound settings. Tahoe removed AppleHDA, which the previous analog audio setup required. |
-| Sleep and sensors | Windows exposes S3 on the i7. The previous i9 EFI panicked on wake. Test sleep after a successful cold boot and retain any panic report. VirtualSMC sensor coverage needs a hardware check. |
+| Sleep and sensors | Windows exposes S3 on the i7. The previous i9 EFI panicked on wake while it still loaded FakeSMC, AirportItlwm and AppleALC. See [Sleep](#sleep). VirtualSMC sensor coverage needs a hardware check. |
 
 ## USB ports
 
@@ -34,8 +34,28 @@ The i7’s AX210 (`8086:2725`) matches the native Wi-Fi driver in laobamac’s A
 
 ```sh
 python3 scripts/prepare-ax210.py local-install/EFI local-install/ax210/EFI
+# Wi-Fi plus AX210 Bluetooth:
+python3 scripts/prepare-ax210.py --bluetooth local-install/EFI local-install/ax210-bt/EFI
 ```
 
 On a fresh clone, supply your personalized EFI as the first path. The script downloads build `7204c69`, checks its SHA-256, copies your EFI to a new directory and enables the driver for Darwin 25.6.0–25.99.99. This conservative cutoff avoids earlier Tahoe builds with reported Wi-Fi driver loading failures. Keep the wired EFI available and test the new copy from USB. [Driver release](https://github.com/laobamac/itlwm/releases/tag/v2.4.0-alpha) · [Early Tahoe issue](https://github.com/laobamac/itlwm/issues/47)
 
-After booting, open **System Settings → Wi-Fi**, join a WPA2-Personal network and verify DHCP and connectivity with Ethernet unplugged. The driver uses the native Wi-Fi menu. Wi-Fi 6 is opt-in upstream; WPA3-only networks, mandatory PMF and AirDrop are unsupported by this build. AX210 Bluetooth uses a separate USB interface on port 12 and requires its own driver stack. Bluetooth and installer Wi-Fi remain unverified. [Driver capabilities](https://github.com/laobamac/itlwm/blob/7204c69/README.md)
+After booting, open **System Settings → Wi-Fi**, join a WPA2-Personal network and verify DHCP and connectivity with Ethernet unplugged. The driver uses the native Wi-Fi menu. Wi-Fi 6 is opt-in upstream; WPA3-only networks, mandatory PMF and AirDrop are unsupported by this build. Bluetooth and installer Wi-Fi remain unverified. [Driver capabilities](https://github.com/laobamac/itlwm/blob/7204c69/README.md)
+
+`--bluetooth` adds IntelBluetoothFirmware and IntelBTPatcher 2.4.0, plus BlueToolFixup from BrcmPatchRAM 2.7.2. All downloads are checksum-pinned. It also sets the two NVRAM variables that BlueToolFixup requires for Intel Bluetooth and adds `-ibtcompatbeta`, which lets IntelBTPatcher load on macOS 26. AX210 Bluetooth enumerates on USB port 12 (`8087:0032`), which the USB map keeps. Test keyboard, mouse and audio pairing. [Dortania’s Tahoe notes](https://dortania.github.io/OpenCore-Install-Guide/extras/tahoe.html#intel-bluetooth) · [BlueToolFixup NVRAM](https://github.com/acidanthera/BrcmPatchRAM#bluetoolfixupkext)
+
+Intel drivers cannot provide AirDrop, AWDL-based Continuity, Sidecar or Universal Control. Those features require an Apple-compatible Broadcom card, and Tahoe drivers for those cards are still beta. OpenCore Legacy Patcher’s Tahoe support is a 3.0 prerelease. AppleBCMWLANCompanion covers only BCM4350 and BCM43602 and is marked unsuitable for daily use.
+
+## Sleep
+
+The EFI already includes the prerequisites for sleep: the legacy RTC, a 15-port USB map, USBX power properties, an EC device, VirtualSMC and CpuTscSync. After a clean install, run:
+
+```sh
+sudo pmset -a hibernatemode 0 standby 0 autopoweroff 0 powernap 0 proximitywake 0 tcpkeepalive 0
+```
+
+Sleep with  → Sleep, wait one minute, then wake with the keyboard. Afterward, check `pmset -g log | grep -E "Wake from|DarkWake|Sleep  "` for the wake reason.
+
+- **Immediate wake:** BIOS 0075 assigns GPE `0x6D` to XHCI, the Thunderbolt USB and DMA controllers, GLAN, HDAS, CNVW and XDCI. If the log shows `XHC`/`GPE 0x6D` waking the system immediately, the standard fix is a `GPRW` SSDT. It prevents USB devices from waking the system, so leave it out unless the log shows this.
+- **Panic or black screen on wake:** Save the `.panic` file from `/Library/Logs/DiagnosticReports`. Disable Thunderbolt in BIOS for a single test. Tiger Lake’s integrated Thunderbolt has no macOS hot-plug support in this EFI.
+- **BIOS settings reset after sleep or shutdown:** Enable `Kernel → Quirks → DisableRtcChecksum`.
